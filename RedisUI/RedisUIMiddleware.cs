@@ -157,6 +157,7 @@ namespace RedisUI
                     CanEdit = Allowed(context, connection, currentDb, RedisUIOperation.Edit),
                     CanDelete = Allowed(context, connection, currentDb, RedisUIOperation.Delete),
                     CanAudit = Allowed(context, connection, currentDb, RedisUIOperation.Audit),
+                    SupportsTransfer = provider is IRedisUIKeyTransferProvider,
                     CanEditElements = provider is IRedisUIEditorProvider
                 };
                 if (subPath == "/statistics")
@@ -378,6 +379,19 @@ namespace RedisUI
             var deleting = !string.IsNullOrEmpty(model.DelKey) || (!string.IsNullOrEmpty(model.ElementKey) && model.ElementAction == "delete");
             var editing = !string.IsNullOrEmpty(model.InsertKey) || !string.IsNullOrEmpty(model.SetExpiryKey) ||
                 (!string.IsNullOrEmpty(model.ElementKey) && model.ElementAction != "delete");
+            var transfer = model.KeyAction != null || model.SourceKey != null || model.DestinationKey != null;
+            if (transfer)
+            {
+                if (editing || deleting || model.KeyAction is not ("rename" or "duplicate") ||
+                    string.IsNullOrEmpty(model.SourceKey) || string.IsNullOrEmpty(model.DestinationKey) ||
+                    model.SourceKey == model.DestinationKey)
+                {
+                    await WritePlainTextAsync(context, 400, "Specify one key action and two distinct key names.");
+                    return false;
+                }
+                editing = true;
+                deleting = model.KeyAction == "rename";
+            }
             if ((!deleting && !editing)) { await WritePlainTextAsync(context, 400, "An operation is required."); return false; }
             // Authorize the entire request before making any changes, including legacy combined requests.
             if ((deleting && !Allowed(context, connection, database, RedisUIOperation.Delete)) ||
@@ -431,6 +445,20 @@ namespace RedisUI
             var ct = context.RequestAborted;
             try
             {
+                if (transfer)
+                {
+                    if (provider is not IRedisUIKeyTransferProvider keys)
+                    {
+                        await WritePlainTextAsync(context, 501, "Key transfers unavailable.");
+                        return false;
+                    }
+                    await Run(model.KeyAction!, model.SourceKey + " → " + model.DestinationKey, async () =>
+                    {
+                        if (!await keys.TransferKeyAsync(database, model.SourceKey!, model.DestinationKey!, deleting, ct))
+                            throw new EditConflictException();
+                    });
+                    return true;
+                }
                 if (!string.IsNullOrEmpty(model.DelKey)) await Run("Delete", model.DelKey, () => provider.DeleteKeyAsync(database, model.DelKey, ct));
                 if (!string.IsNullOrEmpty(model.InsertKey)) await Run("Write " + type, model.InsertKey, async () =>
                 {
@@ -461,7 +489,7 @@ namespace RedisUI
                 });
                 return true;
             }
-            catch (EditConflictException) { await WritePlainTextAsync(context, 409, "The value changed or no longer exists. Refresh before editing again."); return false; }
+            catch (EditConflictException) { await WritePlainTextAsync(context, 409, transfer ? "Source missing or destination already exists." : "The value changed or no longer exists. Refresh before editing again."); return false; }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning("RedisUI mutation failed on {Connection} ({ExceptionType}).", connection, ex.GetType().Name);

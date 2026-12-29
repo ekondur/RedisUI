@@ -2,6 +2,10 @@ namespace RedisUI.Models
 {
     internal class PostModel
     {
+        public string? KeyAction { get; set; }
+        public string? SourceKey { get; set; }
+        public string? DestinationKey { get; set; }
+
         public string DelKey { get; set; } = string.Empty;
 
         public string InsertKey { get; set; } = string.Empty;

@@ -316,3 +316,26 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #auditPanel table {
     min-width:620px
 }
+
+#advanced { margin-bottom:12px }
+#advanced .toolbar { margin:12px 0 }
+#advanced input, #bulkSeconds { width:9em }
+#favorites { max-width:180px }
+#affected { max-height:35vh; overflow:auto; white-space:pre-wrap }
+#keyDialog { max-width:min(95vw,560px) }
+#keyDialog label { display:block; margin-bottom:12px }
+#targetName { width:100% }
+#actionError { color:#a32832 }
+.star { padding:2px 5px; margin-right:5px; border:none }
+.star[aria-pressed=true] { color:#996300 }
+:root[data-bs-theme=dark] { color-scheme:dark; background:#101822 }
+[data-bs-theme=dark] body, [data-bs-theme=dark] pre { background:#101822; color:#e4edf7 }
+[data-bs-theme=dark] :is(.panel, dialog, button, textarea, input, select, th) {
+    background:#1d2a39; color:#e4edf7; border-color:#526275
+}
+[data-bs-theme=dark] :is(button:hover,tr.selected) { background:#324962 }
+[data-bs-theme=dark] .primary { background:#17745e }
+[data-bs-theme=dark] .muted { color:#b5c5d7 }
+[data-bs-theme=dark] .key-select { color:#92cdff }
+[data-bs-theme=dark] :is(.danger,#editorError,#actionError) { color:#ffafb1 }
+[data-bs-theme=dark] :is(.changed,.star[aria-pressed=true]) { background:#534421; color:#ffe194 }

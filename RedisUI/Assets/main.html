@@ -4,6 +4,35 @@
     <button id="saveSearch">Save search</button><label>Saved <select id="savedSearches"><option value="">Choose a search</option></select></label><button id="removeSearch">Remove saved</button>
     <button id="addKey" class="primary">Add key / element</button>
   </div>
+  <details class="panel" id="advanced">
+    <summary>Advanced filters</summary>
+    <div class="toolbar">
+      <label>Type <select id="filterType"><option value="">All</option><option>String</option><option>Hash</option><option>List</option><option>Set</option><option>SortedSet</option><option>Stream</option></select></label>
+      <label>Expiry <select id="filterExpiry"><option value="">Any</option><option value="persistent">Persistent</option><option value="expiring">Expiring</option></select></label>
+      <label>Max TTL (s) <input id="maxTTL" type="number" min="0"></label>
+      <label>Min bytes <input id="minBytes" type="number" min="0"></label>
+      <button id="resetFilters">Reset filters</button>
+    </div>
+    <p class="muted">Search and Next skip up to 10 empty pages per click. A maximum TTL excludes persistent keys.</p>
+  </details>
+  <div class="toolbar">
+    <label><input type="checkbox" id="favoritesOnly"> Favorites only</label>
+    <label id="favoriteList">Favorites <select id="favorites"></select></label>
+    <button id="forgetFavorite">Remove favorite</button>
+    <label id="selectAllLabel"><input type="checkbox" id="selectAll"> Select visible (max 100)</label>
+    <button id="bulk" hidden>Bulk actions</button>
+  </div>
+  <dialog id="keyDialog">
+    <form id="keyForm">
+      <h2 id="actionTitle"></h2>
+      <pre id="affected"></pre>
+      <label id="targetLabel">Destination (must not exist) <input id="targetName" autocomplete="off" required></label>
+      <label id="bulkLabel">Action <select id="bulkAction"></select></label>
+      <label id="secondsLabel">TTL seconds <input id="bulkSeconds" type="number" min="1" max="315360000" required></label>
+      <p id="actionError" role="alert"></p>
+      <div class="toolbar"><button type="button" id="cancelAction">Cancel</button><button class="primary" id="applyAction">Confirm</button></div>
+    </form>
+  </dialog>
   <div class="toolbar"><label>Page size <select id="pageSize"></select></label>
     <label><input id="expiringOnly" type="checkbox"> Expiring keys on this page</label>
     <button id="refreshKeys">Refresh</button><button id="previousKeys">Previous</button><button id="nextKeys">Next</button>
@@ -13,7 +42,7 @@
     <aside class="panel"><h2>Key groups</h2><p class="muted">Colon-separated groups from this page. Select a group to search its prefix.</p><div id="keyTree"></div></aside>
     <section class="panel key-list" aria-label="Keys"><div class="table-wrap"><table id="redisTable"><thead><tr><th>Type</th><th>Key</th><th>Bytes¹</th><th>TTL</th><th>Actions</th></tr></thead><tbody><!--ROWS--></tbody></table></div><p class="muted">¹ String payload bytes; Redis memory usage for collections. Scanning a changing database may repeat keys.</p></section>
     <section class="panel inspector"><h2 id="valueTitle">Value inspector</h2><p id="valueMeta" class="muted">Select a key to inspect it.</p>
-      <div class="toolbar"><button id="editString" hidden>Edit value</button><button id="appendElement" hidden>Add element</button><button id="previousValue" hidden>Previous values</button><button id="nextValue" hidden>Next values</button></div>
+      <div class="toolbar"><button hidden id="rename">Rename</button><button hidden id="duplicate">Duplicate</button><button id="editString" hidden>Edit value</button><button id="appendElement" hidden>Add element</button><button id="previousValue" hidden>Previous values</button><button id="nextValue" hidden>Next values</button></div>
       <pre id="valueContent">No key selected.</pre><div id="elementRows"></div>
       <form id="expiryForm" hidden><label>TTL in seconds <input id="expiryInput" type="number" min="1" max="315360000" required></label><button>Set expiry</button><button id="persistKey" type="button">Make persistent</button></form>
     </section>

@@ -13,7 +13,7 @@ public static class Layout
         {
             basePath = settings.Path, csrfToken = model.AntiForgeryToken, csrfHeaderName = settings.AntiForgeryHeaderName,
             connection = model.Connection, database = model.CurrentDb, canEdit = model.CanEdit, canDelete = model.CanDelete,
-            canAudit = model.CanAudit, canEditElements = model.CanEditElements,
+            supportsTransfer = model.SupportsTransfer, canAudit = model.CanAudit, canEditElements = model.CanEditElements,
             stringPreviewCount = Math.Clamp(settings.StringPreviewBytes, 1, Math.Max(1, settings.MaxStringPreviewBytes)),
             collectionPreviewCount = Math.Clamp(settings.ValuePreviewPageSize, 1, Math.Max(1, settings.MaxValuePreviewPageSize)),
             maxPageSize = Math.Max(1, settings.MaxPageSize)
@@ -35,6 +35,7 @@ public static class Layout
             <datalist id="databases">{{databases}}</datalist><button id="databaseGo">Open DB</button>
             <span><span id="databaseSize">{{encode.Encode(model.DbSize)}}</span> keys</span>
             <span class="permissions">{{(model.CanEdit ? "Can edit" : "Editing disabled")}} · {{(model.CanDelete ? "Can delete" : "Deletion disabled")}}</span>
+            <button id="themeToggle" type="button">Dark mode</button>
             <a id="statisticsLink" href="{{encode.Encode(settings.Path)}}/statistics">Statistics</a>
             </header>
             <main><div id="notice" role="status" aria-live="polite" hidden></div>{{model.Section}}</main>

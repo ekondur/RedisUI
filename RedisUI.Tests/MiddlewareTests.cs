@@ -413,8 +413,15 @@ public partial class MiddlewareTests
         public bool Authorize(HttpContext context) => false;
     }
 
-    private sealed class FakeRedisUIDataProvider : IRedisUIDataProvider, IRedisUIKeyPageProvider, IRedisUIValuePreviewProvider, IRedisUIEditorProvider
+    private sealed class FakeRedisUIDataProvider : IRedisUIDataProvider, IRedisUIKeyPageProvider, IRedisUIValuePreviewProvider, IRedisUIEditorProvider, IRedisUIKeyTransferProvider
     {
+        public bool? RenameRequested { get; private set; }
+        public Task<bool> TransferKeyAsync(int database, string source, string destination, bool rename, CancellationToken cancellationToken = default)
+        {
+            RenameRequested = rename;
+            return Task.FromResult(destination != "occupied");
+        }
+
         public KeyPageModel KeyPage { get; set; } = new()
         {
             NextCursor = 0,
