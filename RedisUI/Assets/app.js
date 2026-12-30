@@ -29,7 +29,9 @@
     }
     function setTheme(dark) {
         document.documentElement.dataset.bsTheme = dark ? 'dark' : 'light';
-        $('themeToggle').textContent = dark ? 'Light mode' : 'Dark mode';
+        const label = dark ? 'Light mode' : 'Dark mode';
+        $('themeToggle').title = label;
+        $('themeToggle').setAttribute('aria-label', label);
     }
     try { setTheme(localStorage.getItem('redisui.theme') === 'dark'); } catch { setTheme(false); }
     $('themeToggle').onclick = () => {
@@ -64,7 +66,8 @@
         return output;
     }
 
-    $('keysLink').href = url();
+    $('browseLink').href = $('keysLink').href = url();
+    $($('keyWorkspace') ? 'browseLink' : 'statisticsLink').setAttribute('aria-current', 'page');
     $('statisticsLink').href = url('/statistics');
     $('connectionSelect').addEventListener('change', event => {
         location.href = url(location.pathname.endsWith('/statistics') ? '/statistics' : '', { connection: event.target.value, db: 0 });
@@ -297,7 +300,11 @@
             saveSearches([...new Set([...readSearches(), pattern])].slice(-50));
         });
         $('savedSearches').addEventListener('change', event => { if (event.target.value) search(event.target.value); });
-        $('removeSearch').addEventListener('click', () => saveSearches(readSearches().filter(x => x !== $('savedSearches').value)));
+        $('removeSearch').addEventListener('click', () => {
+            const saved = $('savedSearches').value;
+            if (!saved) return notify('Select a saved search to remove.', true);
+            saveSearches(readSearches().filter(x => x !== saved));
+        });
         $('closeEditor').addEventListener('click', () => { if (!busy) $('editorDialog').close(); });
         $('editorDialog').addEventListener('cancel', event => { if (busy) event.preventDefault(); });
         $('cancelDelete').addEventListener('click', () => $('deleteDialog').close());
@@ -325,7 +332,7 @@
             };
             if (await mutate(payload)) $('editorDialog').close();
         });
-        renderSearches(); renderKeys();
+        renderSearches(); renderKeys(); renderTree();
 
         async function search(pattern) {
             if (await loadKeys({ page: '0', offset: 0, size: $('pageSize').value, key: pattern }, true)) {
@@ -345,9 +352,12 @@
                 if (id !== listRequest) return false;
                 checked.clear();
                 data = result; page = { ...next };
-                if (result.databaseSize != null) $('databaseSize').textContent = result.databaseSize;
+                if (result.databaseSize != null) {
+                    $('databaseSize').textContent = result.databaseSize;
+                    $('keyUnit').textContent = String(result.databaseSize) === '1' ? 'key' : 'keys';
+                }
                 history.replaceState(null, '', url('', page));
-                renderKeys(); return true;
+                renderKeys(); renderTree(); return true;
             } catch (error) {
                 if (id === listRequest) {
                     if (error.status === 410 && Number(next.offset) > 0) {
@@ -385,9 +395,10 @@
             $('pageStatus').textContent = visible + ' shown · ' + data.keys.length + ' loaded';
             $('previousKeys').disabled = busy || !pageHistory.length;
             $('nextKeys').disabled = busy || (String(data.nextCursor) === '0' && !data.nextPageOffset);
-            renderTree();
         }
         function renderTree() {
+            const tree = $('keyTree');
+            const expanded = new Set([...tree.querySelectorAll('details[open]')].map(group => group.dataset.prefix));
             const root = new Map();
             for (const key of data.keys) {
                 let branch = root; let prefix = '';
@@ -400,14 +411,19 @@
             }
             function append(parent, branch) {
                 for (const [name, item] of branch) {
-                    const details = node('details'); const summary = node('summary', name + ' (' + item.count + ')'); details.append(summary);
+                    const details = node('details');
+                    details.dataset.prefix = item.prefix;
+                    details.open = expanded.has(item.prefix);
+                    const summary = node('summary', name + ' (' + item.count + ')'); details.append(summary);
                     const button = node('button', 'Search ' + item.prefix + '*');
-                    button.addEventListener('click', () => search(item.prefix.replace(/[\\*?\[\]]/g, '\\$&') + '*'));
+                    const pattern = item.prefix.replace(/[\\*?\[\]]/g, '\\$&') + '*';
+                    if (page.key === pattern) button.setAttribute('aria-current', 'true');
+                    button.addEventListener('click', () => search(pattern));
                     details.append(button); append(details, item.children); parent.append(details);
                 }
             }
-            $('keyTree').replaceChildren(); append($('keyTree'), root);
-            if (!root.size) $('keyTree').textContent = 'No grouped keys on this page.';
+            tree.replaceChildren(); append(tree, root);
+            if (!root.size) tree.textContent = 'No grouped keys on this page.';
         }
         function clearPreview() {
             $('rename').hidden = $('duplicate').hidden = true;
@@ -560,7 +576,7 @@
             catch { notify('Browser storage is unavailable. Search could not be saved.', true); }
         }
         function renderSearches() {
-            $('savedSearches').replaceChildren(new Option('Choose a search', ''));
+            $('savedSearches').replaceChildren(new Option('Saved searches', ''));
             for (const value of readSearches()) $('savedSearches').append(new Option(value, value));
         }
     }

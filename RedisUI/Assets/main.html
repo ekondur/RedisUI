@@ -1,8 +1,22 @@
 <section id="keyWorkspace">
-  <div class="toolbar">
-    <form id="searchForm"><label class="sr-only" for="searchInput">Key pattern</label><input id="searchInput" placeholder="Search keys, e.g. users:*" autocomplete="off"><button>Search</button></form>
-    <button id="saveSearch">Save search</button><label>Saved <select id="savedSearches"><option value="">Choose a search</option></select></label><button id="removeSearch">Remove saved</button>
-    <button id="addKey" class="primary">Add key / element</button>
+  <div class="search-bar">
+    <form id="searchForm" role="search">
+      <label class="sr-only" for="searchInput">Key pattern</label>
+      <input id="searchInput" placeholder="Search keys, e.g. users:*" autocomplete="off">
+      <button type="submit" class="icon-button" aria-label="Search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      </button>
+    </form>
+    <button id="saveSearch" class="icon-button" aria-label="Save search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5Z"/></svg>
+    </button>
+    <select id="savedSearches" aria-label="Saved searches"></select>
+    <button id="removeSearch" class="icon-button" aria-label="Remove saved search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>
+    </button>
+    <button id="addKey" class="icon-button primary" aria-label="Add key / element">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
+    </button>
   </div>
   <details class="panel" id="advanced">
     <summary>Advanced filters</summary>
