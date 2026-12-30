@@ -5,8 +5,20 @@ on:
     tags:
       - 'v*'
 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish (e.g. v2.1.0)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   publish:
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     services:
       redis:
@@ -15,8 +27,19 @@ jobs:
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
 
     steps:
-      - name: Checkout
+      - name: Resolve release tag
+        id: release
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || exit 1
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout release
         uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
@@ -33,16 +56,22 @@ jobs:
         run: dotnet build -c Release --no-restore
 
       - name: Pack
-        run: dotnet pack -c Release --no-build -o ./artifacts /p:Version=${GITHUB_REF_NAME#v}
+        run: dotnet pack RedisUI/RedisUI.csproj -c Release --no-build -o ./artifacts /p:Version=${{ steps.release.outputs.version }}
 
       - name: Test before publishing
         run: dotnet test RedisUI.Tests/RedisUI.Tests.csproj -c Release --no-build
         env:
           REDISUI_TEST_REDIS: localhost:6379
 
+      - name: Sign in to NuGet with GitHub OIDC
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: ekondur
+
       - name: Push to NuGet.org
         run: |
             dotnet nuget push "./artifacts/*.nupkg" --api-key "${NUGET_API_KEY}" --source "https://api.nuget.org/v3/index.json" --skip-duplicate
             dotnet nuget push "./artifacts/*.snupkg" --api-key "${NUGET_API_KEY}" --source "https://api.nuget.org/v3/index.json" --skip-duplicate
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
