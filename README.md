@@ -5,6 +5,14 @@
 
 Redis Integrated UI is a .NET project designed to simplify the integration of a Redis User Interface (UI) page into your web applications. With this project, users can easily incorporate a Redis UI page, enabling them to interact with Redis keys and view Redis server statistics seamlessly.
 
+## What's new in 2.1.0
+
+- **Rename and duplicate** from the value inspector within the selected database. Both preserve expiry and refuse to overwrite an existing destination. Duplicate requires Edit and Redis 6.2+ (`COPY`). Rename requires Edit and Delete (`RENAMENX`). Cluster keys must share a hash slot. Custom providers can opt in with `IRedisUIKeyTransferProvider`.
+- **Bulk actions** let you select up to 100 distinct visible keys, review their names, then confirm Delete, Set expiry or Make persistent. Selection resets on page or filter changes. Each key uses a separate authorized, audited request. Operations run sequentially without rollback. The summary counts accepted requests, including possible no-ops if keys expired. Review failures before retrying.
+- **Advanced filters** combine a Redis key pattern with type, expiry, maximum TTL in seconds and minimum size in bytes. Filters apply to loaded metadata. Search and Next can advance up to ten additional pages looking for matches. Use Next to continue. String size measures payload bytes and collection size uses Redis memory usage.
+- **Favorites and dark mode** persist in browser storage. Stars save key names per UI path, connection and database. Choose a favorite to inspect it directly, even outside the current page. Remove stale favorites after a rename or deletion. Avoid saving sensitive key names on shared devices.
+- **JSON formatting** changes only whitespace outside strings, preserving large IDs, decimal precision, exponent notation and repeated property names in JSON text.
+
 ## Features
 
 - **Integration Ease**: Simplifies the process of integrating a Redis UI page into web applications.
@@ -52,7 +60,7 @@ Redis Integrated UI is a .NET project designed to simplify the integration of a 
 
 The built-in provider requires Redis **6.0.6 or newer** for all editing features (`KEEPTTL`, Lua scripts and `LPOS`). See the Redis [SET](https://redis.io/docs/latest/commands/set/) and [LPOS](https://redis.io/docs/latest/commands/lpos/) documentation. The configured Redis ACL must permit the commands used by enabled operations, including scripting for atomic edits.
 
-Key scans have a configurable iteration budget and metadata concurrency. The **Expiring keys on this page** checkbox filters only already-loaded keys; it does not scan the entire database. Key groups have the same page scope. Redis scans are not snapshots and can repeat keys while data changes.
+Key scans have a configurable iteration budget and metadata concurrency. The **Expiring keys on this page** checkbox filters loaded keys immediately. Key groups reflect the loaded page before filtering. Redis scans are not snapshots and can repeat keys while data changes.
 
 SCAN may return more keys than the requested page size. RedisUI buffers the remaining key names instead of repeating the same SCAN cursor and skipping into a potentially different result. `NextPageOffset` is an opaque continuation ID: pass it back unchanged with `NextCursor`. Continuations are held for up to five minutes in a bounded 16 MiB buffer per provider. Expired or evicted continuations return HTTP 410 from `/keys`; the UI restarts the search with the same filters. Refreshing an expired HTML page also restarts scanning. Continuations are local to the application instance, so multi-instance deployments should use session affinity for paging.
 

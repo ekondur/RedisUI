@@ -18,6 +18,7 @@ namespace RedisUI.Models
         public bool CanEdit { get; set; }
         public bool CanDelete { get; set; }
         public bool CanAudit { get; set; }
+        public bool SupportsTransfer { get; set; }
         public bool CanEditElements { get; set; }
     }
 }

@@ -43,6 +43,26 @@ public class RedisIntegrationTests
     }
 
     [RedisFact]
+    public async Task TransferPreservesExpiryAndNeverOverwrites()
+    {
+        await using var scope = new Scope();
+        var a = scope.Key("a");
+        var b = scope.Key("b");
+        var c = scope.Key("c");
+        await scope.Db.StringSetAsync(a, "original", TimeSpan.FromMinutes(1));
+        Assert.True(await scope.Provider.TransferKeyAsync(0, a, b, false));
+        Assert.NotNull(await scope.Db.KeyTimeToLiveAsync(b));
+        await scope.Db.StringSetAsync(a, "changed", TimeSpan.FromMinutes(1));
+        Assert.False(await scope.Provider.TransferKeyAsync(0, a, b, false));
+        Assert.False(await scope.Provider.TransferKeyAsync(0, a, b, true));
+        Assert.Equal("original", (string?)await scope.Db.StringGetAsync(b));
+        Assert.True(await scope.Provider.TransferKeyAsync(0, a, c, true));
+        Assert.False(await scope.Db.KeyExistsAsync(a));
+        Assert.NotNull(await scope.Db.KeyTimeToLiveAsync(c));
+        Assert.False(await scope.Provider.TransferKeyAsync(0, a, c, true));
+    }
+
+    [RedisFact]
     public async Task StringWrites_KeepSetAndRemoveTtl_AtomicallyRejectStaleValue()
     {
         await using var scope = new Scope();

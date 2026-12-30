@@ -7,7 +7,7 @@ using StackExchange.Redis;
 
 namespace RedisUI.Infra
 {
-    public sealed class RedisUIDataProvider : IRedisUIDataProvider, IRedisUIKeyPageProvider, IRedisUIValuePreviewProvider, IRedisUIEditorProvider
+    public sealed class RedisUIDataProvider : IRedisUIDataProvider, IRedisUIKeyPageProvider, IRedisUIValuePreviewProvider, IRedisUIEditorProvider, IRedisUIKeyTransferProvider
     {
         private readonly RedisUISettings _settings;
         private readonly RedisKeyPager _keyPager;
@@ -126,6 +126,23 @@ namespace RedisUI.Infra
                 .Select(KeyspaceModel.Instance)
                 .Where(model => !string.IsNullOrWhiteSpace(model.Db))
                 .ToList();
+        }
+
+        public async Task<bool> TransferKeyAsync(int database, string source, string destination, bool rename,
+            CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var db = GetDatabase(database);
+            try
+            {
+                return rename
+                    ? await db.KeyRenameAsync(source, destination, When.NotExists).ConfigureAwait(false)
+                    : await db.KeyCopyAsync(source, destination, replace: false).ConfigureAwait(false);
+            }
+            catch (RedisServerException ex) when (ex.Message == "ERR no such key")
+            {
+                return false;
+            }
         }
 
         public async Task DeleteKeyAsync(int database, string key, CancellationToken cancellationToken = default)

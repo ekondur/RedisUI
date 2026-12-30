@@ -36,6 +36,8 @@ public partial class MiddlewareTests
     }
 
     [Theory]
+    [InlineData("{\"KeyAction\":\"rename\",\"SourceKey\":\"a\",\"DestinationKey\":\"b\"}")]
+    [InlineData("{\"KeyAction\":\"duplicate\",\"SourceKey\":\"a\",\"DestinationKey\":\"b\"}")]
     [InlineData("{\"DelKey\":\"secret\"}")]
     [InlineData("{\"InsertKey\":\"secret\",\"InsertValue\":\"new\"}")]
     [InlineData("{\"SetExpiryKey\":\"secret\",\"ExpireSeconds\":60}")]
@@ -190,6 +192,28 @@ public partial class MiddlewareTests
         var context = CreateContext("/redis/metrics");
         await middleware.InvokeAsync(context);
         Assert.Contains("\"hits\":null", await ReadBodyAsync(context));
+    }
+
+    [Theory]
+    [InlineData("duplicate", "b", false, 204)]
+    [InlineData("rename", "b", false, 403)]
+    [InlineData("rename", "b", true, 204)]
+    [InlineData("rename", "occupied", true, 409)]
+    [InlineData("duplicate", "a", true, 400)]
+    [InlineData("invalid", "b", true, 400)]
+    public async Task KeyTransfersValidateAndAuthorize(string action, string destination, bool canDelete, int status)
+    {
+        var provider = new FakeRedisUIDataProvider();
+        using var middleware = CreateMiddleware(_ => Task.CompletedTask, new RedisUISettings
+        {
+            DataProvider = provider,
+            AuthorizeOperation = (_, access) => canDelete || access.Operation != RedisUIOperation.Delete
+        });
+        var context = Mutation(JsonSerializer.Serialize(new { KeyAction = action, SourceKey = "a", DestinationKey = destination }));
+        await middleware.InvokeAsync(context);
+        Assert.Equal(status, context.Response.StatusCode);
+        if (status is 204 or 409) Assert.Equal(action == "rename", provider.RenameRequested);
+        else Assert.Null(provider.RenameRequested);
     }
 
     [Fact]

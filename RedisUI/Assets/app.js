@@ -27,7 +27,47 @@
         }
         return response.status === 204 ? null : response.json();
     }
-    $('keysLink').href = url();
+    function setTheme(dark) {
+        document.documentElement.dataset.bsTheme = dark ? 'dark' : 'light';
+        const label = dark ? 'Light mode' : 'Dark mode';
+        $('themeToggle').title = label;
+        $('themeToggle').setAttribute('aria-label', label);
+    }
+    try { setTheme(localStorage.getItem('redisui.theme') === 'dark'); } catch { setTheme(false); }
+    $('themeToggle').onclick = () => {
+        setTheme(document.documentElement.dataset.bsTheme !== 'dark');
+        try { localStorage.setItem('redisui.theme', document.documentElement.dataset.bsTheme); } catch { /* Session only. */ }
+    };
+
+    // Parse only for validation. Keep the original tokens, including large integers,
+    // exponent notation, escape sequences and duplicate property names.
+    function formatJson(input) {
+        JSON.parse(input);
+        let output = '', quoted = false, depth = 0, previous = '';
+        const newline = () => '\n' + '  '.repeat(Math.min(depth, 40));
+        for (let i = 0; i < input.length; i++) {
+            const ch = input[i];
+            if (quoted) {
+                output += ch;
+                if (ch === '\\') output += input[++i];
+                else if (ch === '"') quoted = false;
+                continue;
+            }
+            if (/\s/.test(ch)) continue;
+            if (ch === '}' || ch === ']') {
+                depth--;
+                if (previous !== '{' && previous !== '[') output += newline();
+            } else if (previous === '{' || previous === '[' || previous === ',') output += newline();
+            if (ch === '{' || ch === '[') depth++;
+            if (ch === '"') quoted = true;
+            output += ch === ':' ? ': ' : ch;
+            previous = ch;
+        }
+        return output;
+    }
+
+    $('browseLink').href = $('keysLink').href = url();
+    $($('keyWorkspace') ? 'browseLink' : 'statisticsLink').setAttribute('aria-current', 'page');
     $('statisticsLink').href = url('/statistics');
     $('connectionSelect').addEventListener('change', event => {
         location.href = url(location.pathname.endsWith('/statistics') ? '/statistics' : '', { connection: event.target.value, db: 0 });
@@ -63,11 +103,164 @@
         $('auditPanel').hidden = !config.canAudit;
         $('searchForm').addEventListener('submit', event => { event.preventDefault(); search($('searchInput').value); });
         $('pageSize').addEventListener('change', () => search($('searchInput').value));
-        $('expiringOnly').addEventListener('change', renderKeys);
+        const checked = new Set();
+        const writable = config.canEdit || config.canDelete;
+        const favoriteKey = storageKey + ':favorites';
+        const favorites = new Set();
+        try {
+            const saved = JSON.parse(localStorage.getItem(favoriteKey));
+            if (Array.isArray(saved)) saved.filter(x => typeof x === 'string').forEach(x => favorites.add(x));
+        } catch { /* Storage may be unavailable. */ }
+
+        function renderFavorites() {
+            $('favoriteList').hidden = $('forgetFavorite').hidden = !favorites.size;
+            $('favorites').replaceChildren(new Option('Choose a key', ''));
+            for (const name of favorites) $('favorites').append(new Option(name, name));
+            $('forgetFavorite').disabled = true;
+        }
+        function toggleFavorite(name) {
+            if (favorites.has(name)) favorites.delete(name);
+            else favorites.add(name);
+            try { localStorage.setItem(favoriteKey, JSON.stringify([...favorites])); }
+            catch { notify('Favorites could not be saved in this browser.', true); }
+            checked.clear();
+            renderFavorites();
+            renderKeys();
+        }
+        renderFavorites();
+        $('favorites').onchange = () => {
+            const name = $('favorites').value;
+            $('forgetFavorite').disabled = !name;
+            if (name) selectKey({ name, keyType: data.keys.find(k => k.name === name)?.keyType || 'String' });
+        };
+        $('forgetFavorite').onclick = () => toggleFavorite($('favorites').value);
+
+        const filters = ['filterType', 'filterExpiry', 'minBytes', 'maxTTL', 'favoritesOnly', 'expiringOnly'];
+        function matches(key) {
+            const expiry = $('filterExpiry').value;
+            const max = $('maxTTL').value;
+            return (!$('filterType').value || key.keyType === $('filterType').value)
+                && (!$('favoritesOnly').checked || favorites.has(key.name))
+                && (expiry !== 'persistent' || key.ttlSeconds == null)
+                && (!(expiry === 'expiring' || $('expiringOnly').checked) || key.ttlSeconds != null)
+                && (max === '' || (key.ttlSeconds != null && key.ttlSeconds <= Number(max)))
+                && key.valueSizeBytes >= Number($('minBytes').value);
+        }
+        function resetSelection() { checked.clear(); renderKeys(); }
+        for (const id of filters) $(id).oninput = () => {
+            if (id === 'filterExpiry' && $('filterExpiry').value === 'persistent') {
+                $('expiringOnly').checked = false;
+                $('maxTTL').value = '';
+            } else if (($('expiringOnly').checked || $('maxTTL').value !== '') && $('filterExpiry').value === 'persistent') {
+                $('filterExpiry').value = '';
+            }
+            resetSelection();
+        };
+        $('resetFilters').onclick = () => {
+            for (const id of filters) {
+                if ($(id).type === 'checkbox') $(id).checked = false;
+                else $(id).value = '';
+            }
+            resetSelection();
+        };
+
+        $('selectAllLabel').hidden = !writable;
+        $('selectAll').onchange = () => {
+            checked.clear();
+            if ($('selectAll').checked) {
+                for (const key of data.keys.filter(matches)) {
+                    if (key.name) checked.add(key.name);
+                    if (checked.size === 100) break;
+                }
+            }
+            renderKeys();
+        };
+        function addRowControls(cell, name) {
+            if (writable && name) {
+                const box = node('input');
+                box.type = 'checkbox';
+                box.setAttribute('aria-label', 'Select ' + name);
+                box.checked = checked.has(name);
+                box.disabled = busy || (!box.checked && checked.size >= 100);
+                box.onchange = () => {
+                    if (box.checked) checked.add(name);
+                    else checked.delete(name);
+                    renderKeys();
+                };
+                cell.append(box);
+            }
+            const star = node('button', favorites.has(name) ? '★' : '☆', 'star');
+            star.setAttribute('aria-label', 'Favorite ' + name);
+            star.setAttribute('aria-pressed', favorites.has(name));
+            star.disabled = busy || !name;
+            star.onclick = () => toggleFavorite(name);
+            cell.append(star);
+        }
+
+        let actionNames = [];
+        let actionMode;
+        if (config.canEdit) $('bulkAction').append(new Option('Set expiry', 'expire'), new Option('Make persistent', 'persist'));
+        if (config.canDelete) $('bulkAction').append(new Option('Delete', 'delete'));
+        function updateAction() {
+            const bulk = actionMode === 'bulk';
+            $('targetLabel').hidden = $('targetName').disabled = bulk;
+            $('bulkLabel').hidden = !bulk;
+            $('secondsLabel').hidden = $('bulkSeconds').disabled = !bulk || $('bulkAction').value !== 'expire';
+            $('applyAction').textContent = bulk ? 'Confirm ' + $('bulkAction').selectedOptions[0].text : 'Confirm';
+        }
+        function openAction(mode) {
+            actionMode = mode;
+            actionNames = mode === 'bulk' ? [...checked] : [selected.name];
+            $('keyForm').reset();
+            $('actionError').textContent = '';
+            $('actionTitle').textContent = $(mode).textContent + ' · ' + config.connection + ' / DB ' + config.database;
+            $('affected').textContent = actionNames.map(name => JSON.stringify(name)).join('\n');
+            updateAction();
+            $('keyDialog').showModal();
+        }
+        for (const id of ['bulk', 'rename', 'duplicate']) $(id).onclick = () => openAction(id);
+        $('bulkAction').onchange = updateAction;
+        $('cancelAction').onclick = () => $('keyDialog').close();
+        $('keyDialog').oncancel = event => { if (busy) event.preventDefault(); };
+        $('keyForm').onsubmit = async event => {
+            event.preventDefault();
+            if (busy) return;
+            if (actionMode !== 'bulk') {
+                const payload = { KeyAction: actionMode, SourceKey: actionNames[0], DestinationKey: $('targetName').value };
+                if (await mutate(payload)) $('keyDialog').close();
+                else $('actionError').textContent = $('editorError').textContent;
+                return;
+            }
+            const action = $('bulkAction').value;
+            const seconds = action === 'expire' ? Number($('bulkSeconds').value) : null;
+            const failed = [];
+            busy = true;
+            const controls = [...$('keyForm').elements].filter(control => !control.disabled);
+            controls.forEach(control => control.disabled = true);
+            try {
+                for (const [i, name] of actionNames.entries()) {
+                    $('actionError').textContent = 'Sending ' + (i + 1) + ' / ' + actionNames.length;
+                    try {
+                        await post(action === 'delete' ? { DelKey: name } : { SetExpiryKey: name, ExpireSeconds: seconds });
+                        if (action === 'delete' && selected?.name === name) clearPreview();
+                    } catch (error) { failed.push(JSON.stringify(name) + ' — ' + error.message); }
+                }
+                checked.clear();
+                await refresh();
+                if ($('auditPanel').open) await loadAudit();
+            } finally {
+                busy = false;
+                controls.forEach(control => control.disabled = false);
+                renderKeys();
+                $('keyDialog').close();
+            }
+            notify((actionNames.length - failed.length) + '/' + actionNames.length + ' requests accepted. ' + failed.join(' · '), !!failed.length);
+        };
+
         $('refreshKeys').addEventListener('click', () => refresh());
         $('nextKeys').addEventListener('click', async () => {
             const previous = { ...page };
-            if (await loadKeys({ ...page, page: data.nextCursor, offset: data.nextPageOffset })) { pageHistory.push(previous); renderKeys(); }
+            if (await loadKeys({ ...page, page: data.nextCursor, offset: data.nextPageOffset }, true)) { pageHistory.push(previous); renderKeys(); }
         });
         $('previousKeys').addEventListener('click', async () => {
             if (pageHistory.length && await loadKeys(pageHistory[pageHistory.length - 1])) { pageHistory.pop(); renderKeys(); }
@@ -107,7 +300,11 @@
             saveSearches([...new Set([...readSearches(), pattern])].slice(-50));
         });
         $('savedSearches').addEventListener('change', event => { if (event.target.value) search(event.target.value); });
-        $('removeSearch').addEventListener('click', () => saveSearches(readSearches().filter(x => x !== $('savedSearches').value)));
+        $('removeSearch').addEventListener('click', () => {
+            const saved = $('savedSearches').value;
+            if (!saved) return notify('Select a saved search to remove.', true);
+            saveSearches(readSearches().filter(x => x !== saved));
+        });
         $('closeEditor').addEventListener('click', () => { if (!busy) $('editorDialog').close(); });
         $('editorDialog').addEventListener('cancel', event => { if (busy) event.preventDefault(); });
         $('cancelDelete').addEventListener('click', () => $('deleteDialog').close());
@@ -117,7 +314,7 @@
         $('insertValue').addEventListener('input', validateEditor);
         $('validateJson').addEventListener('change', validateEditor);
         $('formatJson').addEventListener('click', () => {
-            try { $('insertValue').value = JSON.stringify(JSON.parse($('insertValue').value), null, 2); $('validateJson').checked = true; validateEditor(); }
+            try { $('insertValue').value = formatJson($('insertValue').value); $('validateJson').checked = true; validateEditor(); }
             catch { $('jsonStatus').textContent = 'Invalid JSON: correct the value before formatting.'; }
         });
         $('editorForm').addEventListener('submit', async event => {
@@ -135,23 +332,32 @@
             };
             if (await mutate(payload)) $('editorDialog').close();
         });
-        renderSearches(); renderKeys();
+        renderSearches(); renderKeys(); renderTree();
 
         async function search(pattern) {
-            if (await loadKeys({ page: '0', offset: 0, size: $('pageSize').value, key: pattern })) {
+            if (await loadKeys({ page: '0', offset: 0, size: $('pageSize').value, key: pattern }, true)) {
                 pageHistory = []; $('searchInput').value = pattern; clearPreview(); renderKeys();
             }
         }
-        async function loadKeys(next = page) {
+        async function loadKeys(next = page, skipEmpty = false) {
             const id = ++listRequest;
             $('pageStatus').textContent = 'Loading…';
             try {
-                const result = await request('/keys', next);
+                let result = await request('/keys', next);
+                for (let i = 0; skipEmpty && i < 10 && id === listRequest && !result.keys.some(matches); i++) {
+                    if (String(result.nextCursor) === '0' && !result.nextPageOffset) break;
+                    next = { ...next, page: result.nextCursor, offset: result.nextPageOffset };
+                    result = await request('/keys', next);
+                }
                 if (id !== listRequest) return false;
+                checked.clear();
                 data = result; page = { ...next };
-                if (result.databaseSize != null) $('databaseSize').textContent = result.databaseSize;
+                if (result.databaseSize != null) {
+                    $('databaseSize').textContent = result.databaseSize;
+                    $('keyUnit').textContent = String(result.databaseSize) === '1' ? 'key' : 'keys';
+                }
                 history.replaceState(null, '', url('', page));
-                renderKeys(); return true;
+                renderKeys(); renderTree(); return true;
             } catch (error) {
                 if (id === listRequest) {
                     if (error.status === 410 && Number(next.offset) > 0) {
@@ -170,23 +376,29 @@
             const body = $('redisTable').querySelector('tbody'); body.replaceChildren();
             let visible = 0;
             data.keys.forEach((key, index) => {
-                if ($('expiringOnly').checked && key.ttlSeconds == null) return;
+                if (!matches(key)) return;
                 visible++;
                 const row = node('tr', undefined, 'redis-row' + (selected?.name === key.name ? ' selected' : ''));
                 row.append(node('td', key.keyType));
-                const keyCell = node('td'); const select = node('button', key.name, 'key-select'); select.dataset.index = index; keyCell.append(select); row.append(keyCell);
+                const keyCell = node('td'); const select = node('button', key.name, 'key-select'); select.dataset.index = index; addRowControls(keyCell, key.name); keyCell.append(select); row.append(keyCell);
                 row.append(node('td', key.valueSizeBytes), node('td', key.ttlSeconds == null ? '∞' : key.ttlSeconds + 's'));
                 const actions = node('td');
                 if (config.canDelete) { const remove = node('button', 'Delete', 'delete-key danger'); remove.dataset.index = index; remove.disabled = busy; actions.append(remove); }
                 row.append(actions); body.append(row);
             });
+            $('selectAll').disabled = busy || !visible;
+            $('selectAll').checked = checked.size > 0 && (checked.size >= 100 || checked.size === visible);
+            $('selectAll').indeterminate = checked.size > 0 && !$('selectAll').checked;
+            $('bulk').hidden = !checked.size;
+            $('bulk').textContent = 'Bulk actions (' + checked.size + ')';
             if (!visible) { const row = node('tr'); const cell = node('td', 'No matching keys on this page. Continue scanning if Next is available.'); cell.colSpan = 5; row.append(cell); body.append(row); }
             $('pageStatus').textContent = visible + ' shown · ' + data.keys.length + ' loaded';
             $('previousKeys').disabled = busy || !pageHistory.length;
             $('nextKeys').disabled = busy || (String(data.nextCursor) === '0' && !data.nextPageOffset);
-            renderTree();
         }
         function renderTree() {
+            const tree = $('keyTree');
+            const expanded = new Set([...tree.querySelectorAll('details[open]')].map(group => group.dataset.prefix));
             const root = new Map();
             for (const key of data.keys) {
                 let branch = root; let prefix = '';
@@ -199,16 +411,22 @@
             }
             function append(parent, branch) {
                 for (const [name, item] of branch) {
-                    const details = node('details'); const summary = node('summary', name + ' (' + item.count + ')'); details.append(summary);
+                    const details = node('details');
+                    details.dataset.prefix = item.prefix;
+                    details.open = expanded.has(item.prefix);
+                    const summary = node('summary', name + ' (' + item.count + ')'); details.append(summary);
                     const button = node('button', 'Search ' + item.prefix + '*');
-                    button.addEventListener('click', () => search(item.prefix.replace(/[\\*?\[\]]/g, '\\$&') + '*'));
+                    const pattern = item.prefix.replace(/[\\*?\[\]]/g, '\\$&') + '*';
+                    if (page.key === pattern) button.setAttribute('aria-current', 'true');
+                    button.addEventListener('click', () => search(pattern));
                     details.append(button); append(details, item.children); parent.append(details);
                 }
             }
-            $('keyTree').replaceChildren(); append($('keyTree'), root);
-            if (!root.size) $('keyTree').textContent = 'No grouped keys on this page.';
+            tree.replaceChildren(); append(tree, root);
+            if (!root.size) tree.textContent = 'No grouped keys on this page.';
         }
         function clearPreview() {
+            $('rename').hidden = $('duplicate').hidden = true;
             valueRequest++; selected = null; preview = null; previewHistory = [];
             $('valueTitle').textContent = 'Value inspector'; $('valueMeta').textContent = 'Select a key.'; $('valueContent').textContent = '';
             $('elementRows').replaceChildren();
@@ -217,6 +435,7 @@
         function selectKey(key) { clearPreview(); selected = key; previewPage = { offset: 0, cursor: '' }; renderKeys(); loadPreview(); }
         async function loadPreview() {
             if (!selected) return;
+            $('rename').hidden = $('duplicate').hidden = true;
             const id = ++valueRequest; preview = null;
             $('valueTitle').textContent = selected.name; $('valueContent').textContent = 'Loading…'; $('elementRows').replaceChildren();
             for (const control of ['editString', 'appendElement', 'expiryForm', 'previousValue', 'nextValue']) $(control).hidden = true;
@@ -230,8 +449,10 @@
         function renderPreview() {
             const p = preview; const type = p.keyType.toLowerCase();
             selected.keyType = p.keyType;
+            $('duplicate').hidden = !config.supportsTransfer || !config.canEdit;
+            $('rename').hidden = $('duplicate').hidden || !config.canDelete;
             let content = p.viewerFormat === 'binary' ? p.base64Value : p.value;
-            if (p.viewerFormat === 'json') { try { content = JSON.stringify(JSON.parse(p.value), null, 2); } catch { /* retain text */ } }
+            if (p.viewerFormat === 'json') { try { content = formatJson(p.value); } catch { /* retain text */ } }
             $('valueContent').textContent = content || '(empty)';
             $('valueMeta').textContent = p.valueSizeBytes + ' bytes · TTL: ' + (p.ttlSeconds == null ? 'persistent' : p.ttlSeconds + 's') +
                 ' · ' + p.offset + '–' + p.nextOffset + ' / ' + p.totalItems + ' ' + p.pagingUnit + (p.viewerFormat === 'binary' ? ' · Base64 (read only)' : '');
@@ -312,6 +533,9 @@
         function confirmDelete(payload, message) {
             pendingDelete = payload; $('deleteMessage').textContent = message; $('deleteDialog').showModal();
         }
+        function post(payload) {
+            return request('', {}, { method: 'POST', headers: { 'Content-Type': 'application/json', [config.csrfHeaderName]: config.csrfToken }, body: JSON.stringify(payload) });
+        }
         async function mutate(payload) {
             if (busy) return false;
             busy = true;
@@ -321,10 +545,10 @@
             $('editorError').textContent = '';
             let written = false;
             try {
-                await request('', {}, { method: 'POST', headers: { 'Content-Type': 'application/json', [config.csrfHeaderName]: config.csrfToken }, body: JSON.stringify(payload) });
+                await post(payload);
                 written = true; notify('Operation completed.');
                 previewPage = { offset: 0, cursor: '' }; previewHistory = [];
-                if (payload.DelKey === selected?.name) clearPreview();
+                if (payload.KeyAction === 'rename' || payload.DelKey === selected?.name) clearPreview();
                 await refresh();
                 if ($('auditPanel').open) await loadAudit();
             } catch (error) { notify(error.message, true); $('editorError').textContent = error.message; }
@@ -352,7 +576,7 @@
             catch { notify('Browser storage is unavailable. Search could not be saved.', true); }
         }
         function renderSearches() {
-            $('savedSearches').replaceChildren(new Option('Choose a search', ''));
+            $('savedSearches').replaceChildren(new Option('Saved searches', ''));
             for (const value of readSearches()) $('savedSearches').append(new Option(value, value));
         }
     }
